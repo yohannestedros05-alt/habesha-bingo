@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Habesha Bingo</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        /* SHARED CSS */
+        :root { --accent: #00ffcc; --bg: #072b21; --cell: #1a4d3e; --glow: #2ecc71; --gold: #f1c40f; --danger: #e74c3c; --muted2: #5a6488; }
+        body { background: var(--bg); color: white; font-family: sans-serif; margin: 0; padding: 0; overflow: hidden; user-select: none; }
+        .screen { display: none; height: 100vh; flex-direction: column; padding: 10px; box-sizing: border-box; overflow-y: auto;}
+        .active { display: flex; }
+        .main-btn { width: 100%; padding: 15px; background: var(--accent); color: black; border: none; border-radius: 12px; font-size: 18px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        
+        /* UI BOXES */
+        .stat-bar { display: grid; gap: 8px; margin-bottom: 10px; }
+        .stat-card { background: rgba(0,0,0,0.4); border: 1px solid var(--accent); padding: 8px; text-align: center; border-radius: 8px; cursor: pointer; position: relative; transition: 0.3s;}
+        .stat-card b { display: block; color: var(--accent); font-size: 11px; margin-top: 4px; }
+        .room-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .stake-card { background: var(--accent); color: #000; border-radius: 15px; padding: 25px 10px; text-align: center; position: relative; cursor: pointer; font-weight: 800; font-size: 20px; }
+        .player-badge { position: absolute; top: -8px; right: -8px; background: var(--danger); color: white; font-size: 11px; padding: 5px 9px; border-radius: 50%; font-weight: bold; border: 2px solid white; }
+        .header-stats { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+        .stat-box { flex: 1; background: rgba(0,0,0,0.4); border: 1px solid var(--accent); border-radius: 8px; padding: 6px; text-align: center; position: relative;}
+        .stat-box span { display: block; font-size: 9px; color: var(--accent); text-transform: uppercase; }
+        .stat-box b { font-size: 13px; color: #fff; }
+        
+        /* BINGO BOARD */
+        .history-strip { display: flex; gap: 8px; margin-bottom: 15px; justify-content: center; height: 60px; }
+        .ball-history { width: 55px; height: 55px; border-radius: 50%; background: #111; border: 2px solid var(--accent); display: flex; align-items: center; justify-content: center; font-size: 17px; opacity: 0.4; font-weight: bold; color: var(--accent); letter-spacing: -0.5px; }
+        .ball-history.latest { opacity: 1; transform: scale(1.15); background: var(--accent); color: black; border-color: white; font-size: 19px; }
+        .sidebar-container { width: 100px; background: rgba(0,0,0,0.5); display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 5px; border-radius: 8px; }
+        .side-num { font-size: 10px; color: #555; text-align: center; height: 20px; display: flex; align-items: center; justify-content: center; }
+        .side-num.glow { background: var(--glow); color: black !important; font-weight: bold; border-radius: 3px; }
+        .bingo-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 280px; background: rgba(0,0,0,0.6); padding: 8px; border-radius: 8px; border: 2px solid var(--gold); margin: 0 auto; }
+        .bingo-header { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 280px; margin: 0 auto 5px auto; transform-origin: bottom center; }
+        .header-letter { display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 900; color: white; text-shadow: 1px 1px 2px black; border-radius: 5px; height: 40px;}
+        .b-col { background: #e74c3c; cursor: pointer; } .i-col { background: #f1c40f; color: black !important; text-shadow: none !important;} .n-col { background: #3498db; } .g-col { background: #2ecc71; color: black !important; text-shadow: none !important;} .o-col { background: #9b59b6; } 
+        .cell { width: 50px; height: 50px; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; border-radius: 5px; font-size: 18px; font-weight: bold; cursor: pointer; box-sizing: border-box; border: 2px solid transparent; transition: 0.2s;}
+        .cell.marked { background: var(--accent); color: black !important; border-color: white; box-shadow: 0 0 5px var(--accent); transform: none !important; }
+        #system-alert { position: fixed; top: 15px; left: 50%; transform: translateX(-50%); background: var(--danger); color: white; padding: 12px 25px; border-radius: 30px; font-weight: bold; z-index: 20000; display: none; text-align: center; box-shadow: 0 5px 15px rgba(0,0,0,0.8); }
+        .modal { display: none; position: fixed; z-index: 10005; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); align-items: center; justify-content: center; }
+        .modal-content { background: var(--bg); border: 2px solid var(--accent); padding: 25px; border-radius: 20px; width: 90%; max-height: 90vh; overflow-y:auto; text-align: center; }
+        #p-ongoing-status { display:none; text-align:center; color:var(--gold); font-size:14px; font-weight:bold; margin-bottom:5px; background:rgba(0,0,0,0.5); padding:8px; border-radius:8px; border:1px solid var(--gold); }
+        .num-pick { background: rgba(0,0,0,0.6); color: white; display: flex; align-items: center; justify-content: center; height: 25px; font-size: 12px; border-radius: 4px; border: 1px solid var(--accent); cursor: pointer; font-weight: bold; }
+        .num-pick.selected { background: var(--accent); color: black; }
+        .num-pick.taken { background: var(--gold) !important; color: black !important; opacity: 0.8; cursor: not-allowed; border: 1px solid white; }
+        .mini-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; width: 65px; height: 65px; background: #333; padding: 3px; border-radius: 4px; margin: 0 auto; box-sizing: border-box;}
+        .mini-cell { background: white; border-radius: 2px; width: 100%; aspect-ratio: 1/1; box-sizing: border-box; }
+        .mini-cell.win { background: #e74c3c; }
+
+        /* TOGGLE SWITCH CSS */
+        .switch { position: relative; display: inline-block; width: 50px; height: 26px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #555; transition: .4s; border-radius: 34px; }
+        .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--accent); }
+        input:checked + .slider:before { transform: translateX(24px); background-color: black;}
+    </style>
+</head>
+<body>
+    <div id="system-alert"></div>
+
+    <div id="screen-stake" class="screen active">
+       <div class="stat-bar" style="grid-template-columns: repeat(4, 1fr);" id="lobby-stats">
+            <div class="stat-card">
+                <span>Wallet</span>
+                <b style="color:var(--accent); font-size:11px; margin-top:4px; display:flex; justify-content:center; align-items:center; gap:4px;">
+                    <span class="global-bal-display">--</span> ETB <span class="eye-icon" onclick="toggleBalance(event)" style="font-size:14px;">👁️</span>
+                </b>
+            </div>
+            <div class="stat-card" onclick="goBackToHub()">Hub<b style="color:var(--danger)">Back</b></div>
+            <div class="stat-card" onclick="document.getElementById('bingo-help-modal').style.display='flex'">Rules<b style="color:var(--gold)">Help</b></div>
+            <div class="stat-card" onclick="window.location.href=HUB_URL;">Deposit<b style="color:var(--accent)">Add Funds</b></div>
+        </div>
+        <div style="text-align: center; margin: 30px 0;">
+            <div style="color:var(--gold); font-size: 32px; font-weight: 900; display:flex; justify-content:center; align-items:center; gap:10px;">
+                <span class="global-bal-display">--</span> ETB <span class="eye-icon" onclick="toggleBalance(event)" style="font-size: 24px; cursor:pointer;">👁️</span>
+            </div>
+            <p>TOTAL BALANCE</p>
+        </div>
+        <div class="room-grid">
+            <div class="stake-card" onclick="joinRoom(10)"><div class="player-badge" id="count-10">0</div>10 ETB<div id="status-10" style="font-size:10px;">--</div></div>
+            <div class="stake-card" onclick="joinRoom(20)"><div class="player-badge" id="count-20">0</div>20 ETB<div id="status-20" style="font-size:10px;">--</div></div>
+            <div class="stake-card" onclick="joinRoom(50)"><div class="player-badge" id="count-50">0</div>50 ETB<div id="status-50" style="font-size:10px;">--</div></div>
+            <div class="stake-card" onclick="joinRoom(100)"><div class="player-badge" id="count-100">0</div>100 ETB<div id="status-100" style="font-size:10px;">--</div></div>
+        </div>
+    </div>
+    
+    <div id="screen-picker" class="screen">
+        <div class="stat-bar" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 5px;">
+            <div class="stat-card" onclick="goBackToHub()">Hub<b style="color:var(--danger)">Back</b></div>
+            <div class="stat-card" id="p-stake-card" onclick="triggerVVIP()">Stake<b id="p-stake">--</b></div>
+            <div class="stat-card">Win<b id="p-win">0 ETB</b></div>
+            <div class="stat-card" onclick="triggerBingoAdmin()">Players<b id="p-count">0/0</b></div>
+            <div class="stat-card" onclick="triggerBotAdmin()">Timer<b id="p-timer" style="color:var(--gold); font-size:14px;">--</b></div>
+        </div>
+        <div id="p-ongoing-status">Game in Progress - Called: <span id="p-called-count" style="color:white; font-size:16px;">0</span>/75 <br><span style="font-size:10px; color:white; font-weight:normal;">Please wait for next round</span></div>
+        <div style="display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; max-height: 40vh; overflow-y: auto; margin-bottom:10px;" id="grid-100"></div>
+        <div style="display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 15px; margin-top: 10px;">
+            <div style="width: 200px; position: relative;">
+                <div id="picker-bingo-header" class="bingo-header" style="transform:scale(0.68); transform-origin: bottom left; margin-bottom: -10px; display: none;">
+                    <div class="header-letter b-col">B</div><div class="header-letter i-col">I</div><div class="header-letter n-col">N</div><div class="header-letter g-col">G</div><div class="header-letter o-col">O</div>
+                </div>
+                <div id="card-preview" class="bingo-grid" style="transform:scale(0.68); transform-origin: top left;"></div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px; width:120px;">
+                <button class="main-btn" onclick="lockChoice()" id="lock-btn" style="margin:0; padding:12px;">START</button>
+                <button class="main-btn" style="background:var(--gold); display:none; margin:0; padding:12px;" id="lobby-btn" onclick="goToGame()">OPEN GAME</button>
+               <button class="main-btn" style="background:#555; margin:0; padding:12px;" onclick="leavePickerRoom()">BACK</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="screen-game" class="screen">
+        <div class="header-stats">
+            <div class="stat-box"><span>Winnings</span><b id="g-win">0 ETB</b></div>
+            <div class="stat-box"><span>Game #</span><b id="g-no">--</b></div>
+            <div class="stat-box"><span>Players</span><b id="g-players">0</b></div>
+            <div class="stat-box"><span>Call</span><b id="g-called-count">0/75</b></div>
+            <div class="stat-box" style="background:var(--gold); cursor:pointer;" onclick="silentRefreshUI()">
+                <span style="color:black; font-weight:bold; font-size:12px; margin-top:4px;">🔄 Refresh</span>
+            </div>
+        </div>
+        <div class="history-strip" id="ball-history">
+            <div class="ball-history" id="hist-4"></div><div class="ball-history" id="hist-3"></div><div class="ball-history" id="hist-2"></div><div class="ball-history" id="hist-1"></div><div class="ball-history latest" id="hist-0">--</div>
+        </div>
+        <div style="display:flex; flex:1; overflow:hidden; gap:10px;">
+            <div class="sidebar-container" id="sidebar-grid"></div>
+            <div class="card-container" style="display: flex; flex-direction: column;">
+                <div class="bingo-header" style="transform:scale(0.85);">
+                    <div class="header-letter b-col" onclick="triggerVIPMenu()">B</div>
+                    <div class="header-letter i-col">I</div>
+                    <div class="header-letter n-col">N</div>
+                    <div class="header-letter g-col">G</div>
+                    <div class="header-letter o-col">O</div>
+                </div>
+                <div id="grid-main" class="bingo-grid" style="transform:scale(0.85); transform-origin: top center; margin-bottom:-20px;"></div>
+                <button class="main-btn" style="height:60px; margin-top:10px; background:var(--accent);" onclick="claimBingo()">BINGO!</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="bot-admin-modal" class="modal">
+        <div class="modal-content" style="width: 95%; max-width: 600px; background:#05050f;">
+            <h2 style="color:var(--accent); margin-top:0;">🤖 BINGO BOTS: <span id="bot-room-lbl"></span> ETB</h2>
+            <div style="display:flex; gap:5px; margin-bottom:15px;">
+                <button class="main-btn" id="b-tab-cfg" style="margin:0; padding:10px; font-size:12px; background:var(--accent);" onclick="switchBotTab('cfg')">Deploy Bots</button>
+                <button class="main-btn" id="b-tab-mon" style="margin:0; padding:10px; font-size:12px; background:#555; color:white;" onclick="switchBotTab('mon')">Monitor Live</button>
+            </div>
+            <div id="b-sec-cfg">
+                <p style="font-size:12px; color:gray; margin-bottom:5px;">Enter names separated by commas</p>
+                <input type="text" id="bot-names-input" class="main-btn" style="background:#111; color:white; padding:10px; margin:5px 0;" placeholder="Bot Names">
+                <p style="font-size:12px; color:gray; margin-bottom:5px; margin-top:10px;">How many games should they play?</p>
+                <input type="number" id="bot-games-input" class="main-btn" style="background:#111; color:white; padding:10px; margin:5px 0;" value="5">
+                <button class="main-btn" style="background:var(--glow); color:black; margin-top:15px;" onclick="deployBots()">START BOTS NOW</button>
+            </div>
+            <div id="b-sec-mon" style="display:none; max-height: 60vh; overflow-y: auto;">
+                <div id="bot-monitor-grid" style="display:flex; flex-direction:column; gap:10px;"></div>
+            </div>
+            <button class="main-btn" style="background:#555; margin-top:15px;" onclick="closeModal('bot-admin-modal')">CLOSE PANEL</button>
+        </div>
+    </div>
+
+    <div id="vvip-modal" class="modal">
+        <div class="modal-content" style="max-width: 320px; border-color: var(--gold);">
+            <h2 style="color:var(--gold); margin-top:0;">👑 VVIP BOT 👑</h2>
+            <p style="font-size:13px; color:gray; margin-bottom: 20px;">The bot will automatically buy cards, auto-mark, and call BINGO for you.</p>
+            <div style="background:rgba(0,0,0,0.5); padding:15px; border-radius:8px; border:1px solid var(--gold); margin-bottom:20px;">
+                <span style="color:white; font-weight:bold; font-size:14px; display:block; margin-bottom:10px;">How many games to play?</span>
+                <input type="number" id="vvip-games-input" value="5" min="1" max="50" style="width: 100%; padding: 10px; border-radius: 5px; border: none; font-size: 16px; text-align: center; font-weight: bold; box-sizing: border-box;">
+            </div>
+            <button class="main-btn" style="background:var(--gold); color:black;" onclick="startVVIP()">START VVIP BOT</button>
+            <button class="main-btn" style="background:var(--danger); color:white;" onclick="stopVVIP()">STOP BOT</button>
+            <button class="main-btn" style="background:#555; color:white; margin-top:10px;" onclick="closeModal('vvip-modal')">CANCEL</button>
+        </div>
+    </div>
+
+    <div id="vip-modal" class="modal">
+        <div class="modal-content" style="max-width: 320px;">
+            <h2 style="color:var(--accent); margin-top:0;">VIP AUTO-PLAY</h2>
+            <p style="font-size:13px; color:gray; margin-bottom: 20px;">Let the system play for you while you are busy.</p>
+            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.5); padding:15px; border-radius:8px; border:1px solid #444; margin-bottom:10px;">
+                <span style="color:white; font-weight:bold; font-size:15px;">Auto-Mark Numbers</span>
+                <label class="switch"><input type="checkbox" id="toggle-automark" onchange="autoMarkEnabled = this.checked"><span class="slider"></span></label>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.5); padding:15px; border-radius:8px; border:1px solid #444; margin-bottom:20px;">
+                <span style="color:white; font-weight:bold; font-size:15px;">Auto-Call BINGO!</span>
+                <label class="switch"><input type="checkbox" id="toggle-autobingo" onchange="autoBingoEnabled = this.checked"><span class="slider"></span></label>
+            </div>
+            <button class="main-btn" style="background:#555; color:white; margin-top:5px;" onclick="closeModal('vip-modal')">CLOSE MENU</button>
+        </div>
+    </div>
+
+    <div id="bingo-help-modal" class="modal">
+        <div class="modal-content" style="max-width: 350px;">
+            <h2 style="color:var(--accent); margin:0 0 15px 0;">BINGO PATTERNS</h2>
+            <p style="font-size:13px; color:gray;">Match any of these patterns to win!</p>
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap: 15px; margin-bottom:20px;">
+                <div style="text-align:center;"><div class="mini-grid" id="pat-row"></div><span style="font-size:11px; color:white;">Row</span></div>
+                <div style="text-align:center;"><div class="mini-grid" id="pat-col"></div><span style="font-size:11px; color:white;">Column</span></div>
+                <div style="text-align:center;"><div class="mini-grid" id="pat-diag"></div><span style="font-size:11px; color:white;">Diagonal</span></div>
+                <div style="text-align:center;"><div class="mini-grid" id="pat-corn"></div><span style="font-size:11px; color:white;">4 Corners</span></div>
+                <div style="text-align:center;"><div class="mini-grid" id="pat-sq"></div><span style="font-size:11px; color:white;">Little Square</span></div>
+            </div>
+            <button class="main-btn" style="background:#555; color:white;" onclick="closeModal('bingo-help-modal')">CLOSE RULES</button>
+        </div>
+    </div>
+
+    <div id="winner-modal" class="modal" style="background: rgba(0,0,0,0.85);">
+        <div class="modal-content" style="background: #1bb774; border: none; padding: 25px; border-radius: 15px; width: 85%; color: white; box-shadow: 0 10px 30px rgba(0,0,0,0.6);">
+            <div style="font-size: 45px; margin-bottom: 5px;">🏆</div>
+            <h2 id="win-title" style="margin: 0; font-size: 26px; text-transform: uppercase;">YOU</h2>
+            <h3 style="margin: 10px 0; font-size: 20px;">Won <span id="win-prize-amt">0</span> ETB</h3>
+            <p style="margin: 5px 0 15px 0; font-size: 14px;">Cartela #<span id="win-card-id">0</span></p>
+            <div style="display: flex; justify-content: space-between; padding: 0 15px; font-weight: 900; font-size: 18px; margin-bottom: 8px; color: white; opacity: 0.9;">
+                <span>B</span><span>I</span><span>N</span><span>G</span><span>O</span>
+            </div>
+            <div id="win-grid" class="bingo-grid" style="transform: scale(1); margin: 0 auto; border:none; background:transparent; padding:0; width: 100%; max-width: 250px;"></div>
+        </div>
+    </div>
+    
+    <script>
+        // ==========================================
+        // 🚨 CRITICAL: UPDATE THESE TWO URLS! 🚨
+        // ==========================================
+        const BACKEND_URL = "https://habesha-games-v2.onrender.com"; 
+        const HUB_URL = "https://habesha-hub.vercel.app/";
+
+        const socket = io(BACKEND_URL); 
+
+        // GLOBALS
+        let currentUser = null; 
+        const ADMIN_ID = "6035085802";
+        let balanceHidden = false;
+        let currentBalanceVal = 0;
+
+        var autoMarkEnabled = false;
+        var autoBingoEnabled = false;
+        var vvipActive = false;
+        var vvipGamesRemaining = 0;
+
+        // --- SILENT AUTO-LOGIN LOGIC (No Loading Screen) ---
+        document.addEventListener("DOMContentLoaded", () => {
+            drawMiniPatterns();
+            
+            // --- Initialization & Auth ---
+            const tg = window.Telegram.WebApp;
+            tg.expand();
+            
+            // Instantly catch the data passed from the Hub
+            const urlParams = new URLSearchParams(window.location.search);
+            const passedBalance = urlParams.get('bal');
+            const passedUid = urlParams.get('uid');
+            const passedUname = urlParams.get('uname');
+
+            // The Ultimate Identity Fallback (Catches the cross-domain ID)
+            const tgUser = tg.initDataUnsafe?.user || { 
+                id: passedUid || "12345", 
+                username: passedUname || "LocalTester", 
+                first_name: passedUname || "Test" 
+            };
+
+            if (passedBalance && passedBalance !== "--") {
+                updateAllBalances(parseFloat(passedBalance));
+            }
+            
+            function doAuth() {
+                socket.emit('telegramAuth', { id: tgUser.id, username: tgUser.username || tgUser.first_name });
+            }
+
+            // Connect and authenticate instantly
+            if (socket.connected) {
+                doAuth();
+            } else {
+                socket.on('connect', doAuth);
+            }
+        });
+
+        socket.on('authSuccess', userData => {
+            // Silently verify the real database balance in the background
+            currentUser = userData;
+            updateAllBalances(userData.balance);
+        });
+
+        // If something goes wrong, explicitly show a toast instead of freezing
+        socket.on('authError', msg => {
+            showToast("Auth Error: " + msg, true);
+            setTimeout(() => { window.location.href = HUB_URL; }, 2500);
+        });
+
+        socket.on('authFailed', () => {
+            showToast("Session Error! Redirecting to Hub...", true);
+            setTimeout(() => { window.location.href = HUB_URL; }, 2500);
+        });
+
+        socket.on('balanceUpdate', b => updateAllBalances(b));
+        socket.on('systemMessage', m => showToast(m));
+
+        function goBackToHub() {
+            window.location.href = HUB_URL + "?bal=" + currentBalanceVal;
+        }
+
+        function switchScreen(id) { 
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); 
+            let target = document.getElementById(id);
+            if(target) target.classList.add('active');
+        }
+        
+        function closeModal(id) { document.getElementById(id).style.display='none'; }
+        
+        function showToast(m, isError=false) {
+            const a = document.getElementById('system-alert'); a.innerText = m; a.style.display = 'block'; 
+            a.style.background = isError || m.includes("not") || m.includes("taken") || m.includes("missing") || m.includes("refunded") ? "var(--danger)" : "var(--glow)";
+            a.style.color = isError ? "white" : "black"; 
+            if(isError || m.includes("not") || m.includes("taken") || m.includes("missing") || m.includes("refunded")) hapticFeedback(); 
+            setTimeout(()=>a.style.display='none', 4000);
+        }
+
+        function hapticFeedback() {
+            if (window.Telegram?.WebApp?.HapticFeedback) { try { window.Telegram.WebApp.HapticFeedback.impactOccurred('light'); } catch(e){} } 
+            else if (navigator.vibrate) { navigator.vibrate(50); }
+        }
+
+        function toggleBalance(e) {
+            if(e) e.stopPropagation(); 
+            balanceHidden = !balanceHidden; updateAllBalances(currentBalanceVal);
+        }
+
+        function updateAllBalances(b) {
+            currentBalanceVal = b;
+            if(currentUser) currentUser.balance = b;
+            const displayTxt = balanceHidden ? "***" : b;
+            const eyeIcon = balanceHidden ? "🙈" : "👁️";
+            document.querySelectorAll('.global-bal-display').forEach(el => el.innerText = displayTxt);
+            document.querySelectorAll('.eye-icon').forEach(el => el.innerText = eyeIcon);
+        }
+
+        function isClientAdmin() {
+            if (!currentUser) return false;
+            const uid = String(currentUser.id);
+            const uname = String(currentUser.username || "").toLowerCase();
+            return (uid === ADMIN_ID || uname === "johnraga" || uname === "messuwanii");
+        }
+
+        // --- VIP & VVIP LOGIC ---
+        let vipClicks = 0, vipTimer;
+        function triggerVIPMenu() { 
+            if(vipClicks === 0) vipTimer = setTimeout(() => { vipClicks = 0; }, 5000);
+            vipClicks++;
+            if(vipClicks >= 10) {
+                clearTimeout(vipTimer); vipClicks = 0;
+                document.getElementById('vip-modal').style.display = 'flex'; 
+            }
+        }
+        
+        let vvipClicks = 0, vvipTimer;
+        function triggerVVIP() { 
+            if(vvipClicks === 0) vvipTimer = setTimeout(() => { vvipClicks = 0; }, 5000);
+            vvipClicks++;
+            if(vvipClicks >= 10) {
+                clearTimeout(vvipTimer); vvipClicks = 0;
+                document.getElementById('vvip-modal').style.display = 'flex'; 
+            }
+        }
+        
+        function startVVIP() {
+            let games = parseInt(document.getElementById('vvip-games-input').value);
+            if(games > 0) {
+                vvipActive = true; vvipGamesRemaining = games;
+                autoMarkEnabled = true; autoBingoEnabled = true;
+                document.getElementById('toggle-automark').checked = true;
+                document.getElementById('toggle-autobingo').checked = true;
+                closeModal('vvip-modal');
+                showToast(`VVIP Started for ${games} games!`, '#f1c40f');
+                if(currentStakeRoom && document.getElementById('screen-picker').classList.contains('active')) {
+                   socket.emit('joinRoom', {stake: currentStakeRoom}); 
+                }
+            }
+        }
+        
+        function stopVVIP() {
+            vvipActive = false; vvipGamesRemaining = 0;
+            closeModal('vvip-modal');
+            showToast("VVIP Stopped", '#ff4444');
+            if(currentStakeRoom) document.getElementById('p-stake').innerText = currentStakeRoom + " ETB";
+        }
+
+        function autoBuyCard(takenList) {
+            if(!vvipActive || vvipGamesRemaining <= 0) { vvipActive = false; return; }
+            if(!locked && !isPlaying) {
+                let availableCards = [];
+                for(let i=1; i<=100; i++) {
+                    if(!takenList.includes(i)) availableCards.push(i);
+                }
+                if (availableCards.length > 0) {
+                    let randomIndex = Math.floor(Math.random() * availableCards.length);
+                    selId = availableCards[randomIndex];
+                    socket.emit('playerReady', selId);
+                    locked = true;
+                    vvipGamesRemaining--;
+                    document.getElementById('p-stake').innerText = `VVIP (${vvipGamesRemaining})`;
+                    showToast(`VVIP Auto-bought Cartela #${selId}`, false);
+                    if(vvipGamesRemaining <= 0) stopVVIP();
+                }
+            }
+        }
+
+        function checkLocalWin() {
+            if (!selId || !globalCards[selId]) return false;
+            let d = globalCards[selId];
+            let calledSet = new Set(Array.from(marks)); calledSet.add('FREE');
+            const isHit = (v) => calledSet.has(v);
+            const cellVal = (c, r) => (c === 2 && r === 2) ? 'FREE' : d[c][r];
+
+            // 1. Rows & Columns
+            for (let r = 0; r < 5; r++) if ([0,1,2,3,4].every(c => isHit(cellVal(c, r)))) return true;
+            for (let c = 0; c < 5; c++) if ([0,1,2,3,4].every(r => isHit(cellVal(c, r)))) return true;
+
+            // 2. Diagonals
+            if ([0,1,2,3,4].every(i => isHit(cellVal(i, i)))) return true;
+            if ([0,1,2,3,4].every(i => isHit(cellVal(i, 4 - i)))) return true;
+
+            // 3. 4 Corners
+            if (isHit(d[0][0]) && isHit(d[4][0]) && isHit(d[0][4]) && isHit(d[4][4])) return true;
+
+            // 4. Little Square (Any 2x2 block)
+            for (let c = 0; c < 4; c++) {
+                for (let r = 0; r < 4; r++) {
+                    if (
+                        isHit(cellVal(c, r)) &&
+                        isHit(cellVal(c + 1, r)) &&
+                        isHit(cellVal(c, r + 1)) &&
+                        isHit(cellVal(c + 1, r + 1))
+                    ) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // --- BINGO ADMIN LOGIC ---
+        let bingoAdminClicks = 0, bingoAdminTimer;
+        function triggerBingoAdmin() {
+            if (!isClientAdmin()) return;
+            if(bingoAdminClicks === 0) bingoAdminTimer = setTimeout(() => { bingoAdminClicks = 0; }, 5000);
+            bingoAdminClicks++;
+            if(bingoAdminClicks >= 10) {
+                clearTimeout(bingoAdminTimer); bingoAdminClicks = 0;
+                let p = prompt("Enter Master PIN:");
+                if(p === '9099') socket.emit('getBingoAdminStats', {pin: p});
+            }
+        }
+
+        socket.on('bingoAdminStatsResponse', stats => {
+            let html = `<div class="modal-content" style="padding: 15px; width: 90%;">
+                <h2 style="color:var(--accent);">BINGO DAILY STATS</h2>
+                <div style="max-height: 60vh; overflow-y:auto;">
+                    <table style="width:100%; font-size:12px; border-collapse: collapse; text-align: left;">
+                        <tr style="background:#333; color:var(--gold);"><th>User</th><th>Tix</th><th>Stake</th><th>Won</th></tr>`;
+            for(let uid in stats) {
+                let s = stats[uid];
+                html += `<tr style="border-bottom:1px solid #444;">
+                    <td style="padding:8px;">${s.username}</td>
+                    <td style="padding:8px;">${s.tickets}</td>
+                    <td style="padding:8px; color:#ffcc00;">${s.staked}</td>
+                    <td style="padding:8px; color:var(--glow); font-weight:bold;">${s.won}</td>
+                </tr>`;
+            }
+            html += `</table></div><button class="main-btn" style="background:#555; margin-top:15px;" onclick="document.getElementById('bingo-stats-modal').style.display='none'">CLOSE</button></div>`;
+            let m = document.getElementById('bingo-stats-modal');
+            if(!m) { m = document.createElement('div'); m.id = 'bingo-stats-modal'; m.className = 'modal'; document.body.appendChild(m); }
+            m.innerHTML = html; m.style.display = 'flex';
+        });
+
+        // --- BOT ADMIN LOGIC ---
+        let botAdminClicks = 0, botAdminTimer;
+        function triggerBotAdmin() {
+            if (!isClientAdmin()) return;
+            if(botAdminClicks === 0) botAdminTimer = setTimeout(() => { botAdminClicks = 0; }, 5000);
+            botAdminClicks++;
+            if(botAdminClicks >= 10) {
+                clearTimeout(botAdminTimer); botAdminClicks = 0;
+                let p = prompt("Enter Bot Master PIN:");
+                if(p === '1209099') {
+                    if (!currentStakeRoom) return showToast("Enter a Bingo Room First!", true);
+                    document.getElementById('bot-room-lbl').innerText = currentStakeRoom;
+                    switchBotTab('cfg');
+                    document.getElementById('bot-admin-modal').style.display = 'flex';
+                } else {
+                    showToast("Wrong PIN!", true);
+                }
+            }
+        }
+
+        function switchBotTab(t) {
+            document.getElementById('b-sec-cfg').style.display = t === 'cfg' ? 'block' : 'none';
+            document.getElementById('b-sec-mon').style.display = t === 'mon' ? 'block' : 'none';
+            document.getElementById('b-tab-cfg').style.background = t === 'cfg' ? 'var(--accent)' : '#555';
+            document.getElementById('b-tab-cfg').style.color = t === 'cfg' ? '#000' : 'white';
+            document.getElementById('b-tab-mon').style.background = t === 'mon' ? 'var(--accent)' : '#555';
+            document.getElementById('b-tab-mon').style.color = t === 'mon' ? '#000' : 'white';
+            if (t === 'mon') socket.emit('admin_get_bots', currentStakeRoom);
+        }
+
+        function deployBots() {
+            let namesStr = document.getElementById('bot-names-input').value;
+            let names = namesStr.split(',').map(n => n.trim()).filter(n => n);
+            let games = parseInt(document.getElementById('bot-games-input').value);
+            
+            if(names.length > 0 && games > 0) {
+                socket.emit('admin_add_bots', { stake: currentStakeRoom, names: names, gamesCount: games });
+                document.getElementById('bot-names-input').value = '';
+                showToast(`Deployed ${names.length} bots!`);
+                switchBotTab('mon');
+            } else {
+                showToast("Enter names and games!", true);
+            }
+        }
+
+        function updateBotGames(botId) {
+            let input = document.getElementById(`bot-edit-games-${botId}`);
+            if(input) {
+                let gl = parseInt(input.value);
+                socket.emit('admin_update_bot', { stake: currentStakeRoom, botId: botId, gamesLeft: gl });
+                showToast("Bot updated!");
+            }
+        }
+
+        function pauseBot(botId) {
+            socket.emit('admin_pause_bot', { stake: currentStakeRoom, botId: botId });
+            showToast("Bot paused — marks only, no BINGO", true);
+            socket.emit('admin_get_bots', currentStakeRoom);
+        }
+
+        function resumeBot(botId) {
+            socket.emit('admin_resume_bot', { stake: currentStakeRoom, botId: botId });
+            showToast("Bot resumed!", false);
+            socket.emit('admin_get_bots', currentStakeRoom);
+        }
+
+        socket.on('admin_bot_data_trigger', s => {
+            if(document.getElementById('bot-admin-modal').style.display === 'flex' && currentStakeRoom === s) {
+                socket.emit('admin_get_bots', s);
+            }
+        });
+
+        socket.on('admin_bot_data', data => {
+            const grid = document.getElementById('bot-monitor-grid');
+            if(!grid) return;
+            if(data.bots.length === 0) {
+                grid.innerHTML = '<p style="color:gray;">No bots active in this room.</p>';
+                return;
+            }
+            
+            let html = '';
+            data.bots.forEach(b => {
+                const isPaused = b.paused === true;
+                let cardHtml = '';
+                if(b.ready && b.cardData) {
+                    let calledSet = new Set(b.calledNums || []); calledSet.add('FREE');
+                    cardHtml += `<div style="display:grid; grid-template-columns:repeat(5,1fr); gap:2px; width:100%; max-width:180px; margin-top:10px; margin-bottom:5px;">`;
+                    for(let r=0; r<5; r++){
+                        for(let c=0; c<5; c++){
+                            let v = (r===2 && c===2) ? 'FREE' : b.cardData[c][r];
+                            let marked = calledSet.has(v);
+                            let bg = marked ? (isPaused ? '#f1c40f' : 'var(--accent)') : 'white';
+                            let col = 'black';
+                            cardHtml += `<div style="background:${bg}; color:${col}; display:flex; align-items:center; justify-content:center; height:32px; font-size:14px; font-weight:bold; border-radius:3px;">${v==='FREE'?'★':v}</div>`;
+                        }
+                    }
+                    cardHtml += `</div>`;
+                } else {
+                    cardHtml = `<p style="color:gray; font-size:12px; margin-top:10px;">Waiting to buy card...</p>`;
+                }
+
+                const pauseResumeBtn = isPaused
+                    ? `<button style="background:var(--glow); border:none; padding:5px 8px; border-radius:3px; color:black; font-weight:bold; cursor:pointer; font-size:11px;" onclick="resumeBot('${b.botId}')">▶ RESUME</button>`
+                    : `<button style="background:#e67e22; border:none; padding:5px 8px; border-radius:3px; color:white; font-weight:bold; cursor:pointer; font-size:11px;" onclick="pauseBot('${b.botId}')">⏸ PAUSE</button>`;
+
+                const statusText = isPaused
+                    ? `<span style="color:#f1c40f; font-weight:bold;">⏸ PAUSED</span> <span style="font-size:10px; color:gray;">(marks but no BINGO)</span>`
+                    : (b.ready ? `Playing Card #${b.cardId}` : 'Idle');
+
+                const borderColor = isPaused ? '#e67e22' : 'var(--accent)';
+
+                html += `
+                <div style="background:#111; border:1px solid ${borderColor}; padding:10px; border-radius:8px; text-align:left; ${isPaused ? 'box-shadow:0 0 8px rgba(230,126,34,0.4);' : ''}">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; flex-wrap:wrap; gap:4px;">
+                        <b style="color:${isPaused ? '#e67e22' : 'var(--accent)'}; font-size:15px;">🤖 ${b.username}${isPaused ? ' ⏸' : ''}</b>
+                        <div style="display:flex; gap:5px; align-items:center;">
+                            ${pauseResumeBtn}
+                            <input type="number" id="bot-edit-games-${b.botId}" value="${b.gamesLeft}" style="width:40px; background:#000; color:white; border:1px solid #555; text-align:center;">
+                            <button style="background:var(--gold); border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer;" onclick="updateBotGames('${b.botId}')">Set</button>
+                            <button style="background:var(--danger); border:none; padding:5px; border-radius:3px; color:white; font-weight:bold; cursor:pointer;" onclick="document.getElementById('bot-edit-games-${b.botId}').value=0; updateBotGames('${b.botId}')">Kill</button>
+                        </div>
+                    </div>
+                    <div style="font-size:12px; color:white;">Status: ${statusText}</div>
+                    ${cardHtml}
+                </div>`;
+            });
+            grid.innerHTML = html;
+        });
+
+
+        // --- BINGO ENGINE LOGIC ---
+        let globalCards = {}, called = new Set(), marks = new Set(), selId = null, locked = false, isPlaying = false, currentStakeRoom = "";
+        
+        socket.on('initSync', d => globalCards = d.globalCards);
+
+        socket.on('roomsUpdate', allRooms => {
+            Object.keys(allRooms).forEach(stake => {
+                let d = allRooms[stake];
+                const badge = document.getElementById(`count-${stake}`); if(badge) badge.innerText = d.count;
+                const status = document.getElementById(`status-${stake}`); if(status) status.innerText = d.phase === 'JOINING' ? `Starts: ${d.timer}s` : "PLAYING";
+                
+                if (currentStakeRoom === stake && document.getElementById('screen-picker').classList.contains('active')) {
+                    if (d.taken) d.taken.forEach(id => { const c = document.getElementById(`picker-${id}`); if (c && !c.classList.contains('taken')) c.classList.add('taken'); });
+                    document.getElementById('p-count').innerText = `${d.readyCount}/${d.count}`; 
+                    document.getElementById('p-win').innerText = d.prize + " ETB";
+                    document.getElementById('g-win').innerText = d.prize + " ETB";
+                    document.getElementById('p-timer').innerText = d.phase === 'JOINING' ? d.timer + 's' : 'PLAYING';
+                    document.getElementById('p-called-count').innerText = d.calledCount || 0;
+
+                    const stakeCard = document.getElementById('p-stake-card');
+                    if(stakeCard) {
+                        if(vvipActive) {
+                            stakeCard.style.borderColor = 'var(--gold)';
+                            stakeCard.style.background = 'rgba(255, 215, 0, 0.2)';
+                            document.getElementById('p-stake').innerText = `VVIP (${vvipGamesRemaining})`;
+                        } else {
+                            stakeCard.style.borderColor = 'var(--accent)';
+                            stakeCard.style.background = 'rgba(0,0,0,0.4)';
+                            document.getElementById('p-stake').innerText = currentStakeRoom + " ETB";
+                        }
+                    }
+
+                    if (!isPlaying && vvipActive && !locked && d.phase === 'JOINING' && d.timer > 2 && d.timer < 38) {
+                        autoBuyCard(d.taken || []);
+                    }
+                    
+                    const wasPlaying = isPlaying; isPlaying = (d.phase === 'PLAYING');
+                    if (isPlaying) {
+                        document.getElementById('p-ongoing-status').style.display = 'block';
+                        if (!locked) { document.getElementById('lock-btn').disabled = true; document.getElementById('lock-btn').innerText = "WAIT NEXT"; document.getElementById('lock-btn').style.background = "#555"; } 
+                        else if (!wasPlaying) goToGame();
+                    } else {
+                        document.getElementById('p-ongoing-status').style.display = 'none';
+                        if (!locked) { document.getElementById('lock-btn').disabled = false; document.getElementById('lock-btn').innerText = "START"; document.getElementById('lock-btn').style.background = "var(--accent)"; }
+                    }
+                }
+            });
+        });
+
+        function joinRoom(stake) { currentStakeRoom = stake.toString(); socket.emit('joinRoom', { stake }); }
+        
+        function leavePickerRoom() {
+            if (currentStakeRoom) { socket.emit('leaveRoom', currentStakeRoom); }
+            locked = false; selId = null;
+            document.getElementById('lock-btn').style.display = 'block';
+            document.getElementById('lock-btn').innerText = "START";
+            document.getElementById('lobby-btn').style.display = 'none';
+            document.getElementById('p-ongoing-status').style.display = 'none';
+            switchScreen('screen-stake');
+        }
+
+        socket.on('roomJoined', d => { 
+            if (d.isRefreshed && d.room && d.room.phase === 'PLAYING') {
+                selId = d.cardId; locked = true; isPlaying = true; buildSidebar(); renderCardUI('grid-main', selId); 
+                d.room.calledList.forEach(n => { called.add(n); const s = document.getElementById(`side-${n}`); if(s) s.classList.add('glow'); });
+                const rev = [...d.room.history].reverse();
+                for(let i=0; i<5; i++) { const el = document.getElementById(`hist-${i}`); if(el) el.innerText = rev[i] !== undefined ? formatBall(rev[i]) : ''; }
+                
+                switchScreen('screen-game'); 
+                return;
+            }
+            switchScreen('screen-picker'); renderGrid(d.room ? d.room.taken : []); document.getElementById('picker-bingo-header').style.display = 'none'; document.getElementById('card-preview').innerHTML = ''; 
+            if(d.room && d.room.phase === 'PLAYING') {
+                document.getElementById('p-ongoing-status').style.display = 'block'; document.getElementById('p-called-count').innerText = d.room.calledCount || 0;
+                document.getElementById('lock-btn').disabled = true; document.getElementById('lock-btn').innerText = "WAIT NEXT";
+            }
+        });
+
+        function silentRefreshUI() { if (currentStakeRoom !== "") { called.clear(); socket.emit('joinRoom', { stake: currentStakeRoom }); hapticFeedback(); } }
+        function renderGrid(taken) { 
+            const g = document.getElementById('grid-100'); g.innerHTML = ''; 
+            for(let i=1; i<=100; i++) { 
+                let d = document.createElement('div'); d.className = 'num-pick' + (taken && taken.includes(i) ? ' taken' : ''); d.innerText = i; d.id = `picker-${i}`; 
+                d.onclick = () => { if(!locked && !d.classList.contains('taken')) { selId = i; renderCardUI('card-preview', i); highlightSelection(i); document.getElementById('picker-bingo-header').style.display = 'grid'; } }; 
+                g.appendChild(d); 
+            } 
+        }
+        function highlightSelection(id) { document.querySelectorAll('.num-pick').forEach(e => e.classList.remove('selected')); if(document.getElementById(`picker-${id}`)) document.getElementById(`picker-${id}`).classList.add('selected'); }
+        function lockChoice() { if(selId && !isPlaying && !document.getElementById(`picker-${selId}`).classList.contains('taken')) { socket.emit('playerReady', selId); locked = true; document.getElementById('lock-btn').innerText = "LOCKED"; document.getElementById('lobby-btn').style.display = "block"; } }
+        function goToGame() { switchScreen('screen-game'); renderCardUI('grid-main', selId); buildSidebar(); }
+        function formatBall(num) { if (num === undefined) return ''; if (num<=15) return 'B-'+num; if (num<=30) return 'I-'+num; if (num<=45) return 'N-'+num; if (num<=60) return 'G-'+num; return 'O-'+num; }
+
+        socket.on('newBall', d => {
+            called.add(d.ball); 
+            document.getElementById('g-no').innerText = d.gameNo; 
+            document.getElementById('g-players').innerText = d.players; 
+            document.getElementById('g-called-count').innerText = `${d.count}/75`;
+            
+            if (d.prize !== undefined) document.getElementById('g-win').innerText = d.prize + " ETB";
+            
+            if(isPlaying && document.getElementById('screen-game').classList.contains('active')) { 
+                const rev = [...d.history].reverse();
+                for(let i=0; i<5; i++) { 
+                    const el = document.getElementById(`hist-${i}`); 
+                    if(el) el.innerText = rev[i] !== undefined ? formatBall(rev[i]) : ''; 
+                }
+                const s = document.getElementById(`side-${d.ball}`); if(s) s.classList.add('glow'); 
+
+                if (autoMarkEnabled && selId) {
+                    let cells = document.querySelectorAll('#grid-main .cell');
+                    cells.forEach(cell => {
+                        if (cell.innerText == d.ball && !cell.classList.contains('marked')) {
+                            cell.classList.add('marked');
+                            marks.add(d.ball);
+                            hapticFeedback();
+                        }
+                    });
+                }
+
+                if (autoBingoEnabled && selId) {
+                    if (checkLocalWin()) {
+                        claimBingo();
+                    }
+                }
+            }
+        });
+
+        socket.on('phaseChange', d => { 
+            if(d.phase === 'JOINING' && currentStakeRoom !== "") { 
+                locked = false; isPlaying = false; called.clear(); marks.clear();
+                document.getElementById('lock-btn').style.display = 'block'; document.getElementById('lock-btn').innerText = 'START'; document.getElementById('lock-btn').disabled = false; document.getElementById('lock-btn').style.background = 'var(--accent)'; document.getElementById('lobby-btn').style.display = 'none';
+                document.querySelectorAll('.cell.marked').forEach(e => e.classList.remove('marked')); document.querySelectorAll('.side-num.glow').forEach(e => e.classList.remove('glow'));
+                document.getElementById('picker-bingo-header').style.display = 'none'; document.getElementById('card-preview').innerHTML = ''; selId = null; 
+                for(let i=0; i<5; i++) { const el = document.getElementById(`hist-${i}`); if(el) el.innerText = i === 0 ? '--' : ''; }
+                document.getElementById('g-called-count').innerText = '0/75'; document.getElementById('winner-modal').style.display = 'none';
+                
+                switchScreen('screen-picker'); 
+                socket.emit('joinRoom', { stake: currentStakeRoom }); 
+            } 
+        });
+
+        function renderCardUI(t, id) { 
+            const container = document.getElementById(t); container.innerHTML = ''; const d = globalCards[id]; 
+            for(let r=0; r<5; r++) {
+                for(let c=0; c<5; c++) { 
+                    let v = (r===2 && c===2) ? 'FREE' : d[c][r]; 
+                    let div = document.createElement('div'); let isMarked = (v==='FREE' || marks.has(v)); div.className = 'cell' + (isMarked ? ' marked' : ''); div.innerText = (v==='FREE'?'★':v); 
+                    if(t === 'grid-main') { div.onclick = () => { if(called.has(v) || v === 'FREE') { div.classList.add('marked'); marks.add(v); hapticFeedback(); } }; }
+                    container.appendChild(div); 
+                }
+            }
+        }
+        function buildSidebar() { const sb = document.getElementById('sidebar-grid'); sb.innerHTML = ''; for(let r=1; r<=15; r++) for(let c=0; c<5; c++) { const n = (c*15)+r; const d = document.createElement('div'); d.className = 'side-num'; d.id = `side-${n}`; d.innerText = n; sb.appendChild(d); } }
+        
+        function claimBingo() { 
+            socket.emit('claimBingo', Array.from(marks)); 
+        }
+
+        socket.on('gameWinner', d => { 
+            const isMe = (currentUser && d.winnerId === String(currentUser.id));
+            let titleName = isMe ? 'YOU' : d.winnerName;
+            
+            document.getElementById('win-title').innerText = titleName;
+            document.getElementById('win-prize-amt').innerText = d.prize; document.getElementById('win-card-id').innerText = d.cardId || '--';
+            const grid = document.getElementById('win-grid'); grid.innerHTML = '';
+            const calledSet = new Set(d.calledNums || []);
+            const isWinningCell = (r, c) => { if (!d.winningPattern) return false; return d.winningPattern.some(cell => cell.r === r && cell.c === c); };
+
+            if (d.cardData) {
+                for(let r=0; r<5; r++){
+                    for(let c=0; c<5; c++){
+                        let v = (r===2 && c===2) ? 'FREE' : d.cardData[c][r]; let isMarked = (v === 'FREE' || calledSet.has(v)); let isWinner = isWinningCell(r, c);
+                        let div = document.createElement('div'); div.style.width = '100%'; div.style.aspectRatio = '1/1'; div.style.display = 'flex'; div.style.alignItems = 'center'; div.style.justifyContent = 'center'; div.style.borderRadius = '5px'; div.style.fontSize = '16px'; div.style.fontWeight = 'bold';
+                        
+                        if (isMarked) {
+                            div.style.background = '#0e754a'; div.style.color = 'white';
+                            if (isWinner) { div.style.border = '3px solid #ff0000'; div.style.boxShadow = '0 0 10px #ff0000'; div.style.transform = 'scale(1.05)'; div.style.zIndex = '1'; } 
+                            else { div.style.border = '2px solid transparent'; div.style.transform = 'scale(1)'; }
+                        } else { div.style.background = 'white'; div.style.color = 'black'; div.style.border = '2px solid transparent'; div.style.transform = 'scale(1)'; }
+                        div.innerText = (v==='FREE' ? '★' : v); grid.appendChild(div);
+                    }
+                }
+            }
+            document.getElementById('winner-modal').style.display = 'flex'; hapticFeedback();
+        });
+
+        function drawMiniPatterns() {
+            let rowP = [10,11,12,13,14], 
+                colP = [2,7,12,17,22], 
+                diagP = [0,6,12,18,24], 
+                cornP = [0,4,20,24],
+                sqP = [0,1,5,6];
+
+            const render = (id, arr) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.innerHTML = '';
+                for(let i=0; i<25; i++) {
+                    let d = document.createElement('div'); d.className = 'mini-cell' + (arr.includes(i)?' win':'');
+                    if(i===12) { d.innerText='★'; d.style.fontSize='8px'; d.style.display='flex'; d.style.alignItems='center'; d.style.justifyContent='center'; }
+                    el.appendChild(d);
+                }
+            };
+            render('pat-row', rowP); 
+            render('pat-col', colP); 
+            render('pat-diag', diagP); 
+            render('pat-corn', cornP);
+            render('pat-sq', sqP);
+        }
+
+    </script>
+</body>
+</html>
