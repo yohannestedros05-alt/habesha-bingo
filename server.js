@@ -18,9 +18,11 @@ const io = new Server(server, {
 });
 
 const PORT = process.env.PORT || 3000;
+const ADMIN_PIN = process.env.ADMIN_PIN || '9099';
+const BOT_ADMIN_PIN = process.env.BOT_ADMIN_PIN || '1209099';
 const DB_FILE = path.join(__dirname, 'db.json');
-const HOUSE_CUT = 0.20;       // 20% house fee, 80% prize pool
-const JOIN_DURATION = 40;     // Seconds in lobby before round starts
+const HOUSE_CUT = 0.20;        // 20% house fee, 80% goes to prize pool
+const JOIN_DURATION = 40;      // Seconds in lobby before round starts
 const BALL_INTERVAL_MS = 3500; // Interval between called numbers
 
 // ==========================================
@@ -564,7 +566,7 @@ io.on('connection', socket => {
     });
 
     socket.on('getBingoAdminStats', ({ pin }) => {
-        if (pin === '9099') {
+        if (pin === ADMIN_PIN) {
             socket.emit('bingoAdminStatsResponse', db.dailyStats);
         }
     });
@@ -647,8 +649,11 @@ io.on('connection', socket => {
     });
 });
 
+// Serve static assets and index.html directly on Render
+app.use(express.static(__dirname));
+
 app.get('/', (req, res) => {
-    res.status(200).send('Habesha Bingo Server is Live');
+    res.sendFile(path.join(__dirname, 'index.html'));
 });
 
 server.listen(PORT, () => {
